@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>จะฝนตกไหม? + Radar</title>
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;600;700&family=Playfair+Display:ital@0;1&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #080f1c;
+      --panel: #0d1829;
+      --card: rgba(255,255,255,0.04);
+      --border: rgba(255,255,255,0.07);
+      --rain: #3b9eff;
+      --rain2: #7dc4ff;
+      --sun: #ffd166;
+      --red: #ff6b6b;
+      --text: #ddeeff;
+      --muted: #7a94b8;
+      --green: #4ecca3;
+    }
+
+    html, body { height: 100%; overflow: hidden; }
+
+    body {
+      font-family: 'Sarabun', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+
+    /* ── TOP BAR ── */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.75rem 1rem;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      gap: 0.75rem;
+      z-index: 100;
+    }
+
+    .topbar-title {
+      font-family: 'Playfair Display', serif;
+      font-size: 1.3rem;
+      font-weight: 400;
+      white-space: nowrap;
+    }
+    .topbar-title em { font-style: italic; color: var(--rain2); }
+
+    .btn {
+      display: flex; align-items: center; gap: 0.4rem;
+      padding: 0.5rem 1rem;
+      border-radius: 100px;
+      font-family: 'Sarabun', sans-serif;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid;
+      transition: all 0.2s;
+      white-space: nowrap;
+    }
+    .btn-primary {
+      background: rgba(59,158,255,0.15);
+      border-color: rgba(59,158,255,0.4);
+      color: var(--rain2);
+    }
+    .btn-primary:hover {
+      background: rgba(59,158,255,0.25);
+      box-shadow: 0 4px 20px rgba(59,158,255,0.2);
+    }
+    .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* ── MAIN LAYOUT ── */
+    .layout {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ── MAP ── */
+    #map {
+      flex: 1;
+      z-index: 1;
+    }
+
+    /* Override leaflet dark */
+    .leaflet-tile-pane { filter: brightness(0.85) saturate(0.7) hue-rotate(10deg); }
+
+    /* ── SIDE PANEL ── */
+    .side {
+      width: 300px;
+      flex-shrink: 0;
+      background: var(--panel);
+      border-left: 1px solid var(--border);
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255,255,255,0.1) transparent;
+    }
+
+    .side-inner { padding: 1rem; flex: 1; }
+
+    /* Status hero */
+    .status-hero {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 1.2rem;
+      margin-bottom: 0.75rem;
+      text-align: center;
+      min-height: 130px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    .status-emoji { font-size: 3rem; line-height: 1; margin-bottom: 0.4rem; }
+    .status-text {
+      font-family: 'Playfair Display', serif;
+      font-size: 1.3rem;
+      font-weight: 400;
+      line-height: 1.2;
+    }
+    .status-text.rain { color: var(--rain2); }
+    .status-text.clear { color: var(--sun); }
+    .status-sub { font-size: 0.78rem; color: var(--muted); margin-top: 0.3rem; }
+    .loc-name { font-size: 0.72rem; color: var(--muted); margin-bottom: 0.5rem; }
+
+    /* Rain bar */
+    .rain-bar-wrap { margin: 0.75rem 0 0.3rem; width: 100%; }
+    .rain-bar-track {
+      background: rgba(255,255,255,0.06);
+      border-radius: 100px; height: 5px; overflow: hidden;
+    }
+    .rain-bar-fill {
+      height: 100%; border-radius: 100px;
+      background: linear-gradient(90deg, var(--rain), var(--rain2));
+      transition: width 1s ease;
+    }
+    .rain-bar-fill.low { background: linear-gradient(90deg, #ffd166, #ffb347); }
+    .rain-bar-label { font-size: 0.72rem; color: var(--muted); margin-top: 0.3rem; text-align: left; }
+
+    /* Stats grid */
+    .stats { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.5rem; margin-bottom: 0.75rem; }
+    .stat {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0.65rem 0.5rem;
+      text-align: center;
+    }
+    .stat-i { font-size: 1.1rem; }
+    .stat-v { font-size: 0.95rem; font-weight: 700; margin: 0.15rem 0; }
+    .stat-l { font-size: 0.62rem; color: var(--muted); }
+
+    /* Section label */
+    .sec-label {
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin: 0.9rem 0 0.5rem;
+    }
+
+    /* Hourly */
+    .hourly-scroll {
+      display: flex; gap: 0.45rem;
+      overflow-x: auto; padding-bottom: 0.4rem;
+      scrollbar-width: none; margin-bottom: 0.75rem;
+    }
+    .hourly-scroll::-webkit-scrollbar { display: none; }
+    .h-card {
+      flex-shrink: 0; min-width: 58px;
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 0.6rem 0.4rem; text-align: center;
+    }
+    .h-card.now { background: rgba(59,158,255,0.1); border-color: rgba(59,158,255,0.3); }
+    .h-time { font-size: 0.62rem; color: var(--muted); }
+    .h-icon { font-size: 1.1rem; margin: 0.2rem 0; }
+    .h-temp { font-size: 0.8rem; font-weight: 700; }
+    .h-rain { font-size: 0.62rem; color: var(--rain2); }
+
+    /* Daily */
+    .daily { display: flex; flex-direction: column; gap: 0.4rem; }
+    .d-row {
+      display: flex; align-items: center; gap: 0.6rem;
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 0.6rem 0.75rem;
+    }
+    .d-name { flex: 1; font-size: 0.82rem; font-weight: 600; }
+    .d-icon { font-size: 1.2rem; }
+    .d-rain { font-size: 0.72rem; color: var(--rain2); min-width: 32px; text-align: right; }
+    .d-rain.low { color: var(--muted); }
+    .d-temps { font-size: 0.75rem; min-width: 52px; text-align: right; }
+    .d-hi { font-weight: 700; }
+    .d-lo { color: var(--muted); margin-left: 0.25rem; }
+
+    /* Radar controls */
+    .radar-ctrl {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0.75rem;
+      margin-bottom: 0.75rem;
+    }
+    .radar-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 0.6rem;
+    }
+    .radar-title { font-size: 0.78rem; font-weight: 700; }
+
+    .toggle {
+      position: relative; width: 36px; height: 20px;
+      background: rgba(255,255,255,0.1); border-radius: 100px;
+      cursor: pointer; transition: background 0.3s;
+    }
+    .toggle.on { background: var(--rain); }
+    .toggle::after {
+      content: ''; position: absolute;
+      top: 3px; left: 3px;
+      width: 14px; height: 14px;
+      background: white; border-radius: 50%;
+      transition: left 0.3s;
+    }
+    .toggle.on::after { left: 19px; }
+
+    .radar-time {
+      font-size: 0.7rem; color: var(--muted);
+      margin-bottom: 0.5rem;
+    }
+
+    /* Timeline scrubber */
+    .timeline {
+      display: flex; gap: 3px; flex-wrap: wrap;
+    }
+    .tframe {
+      flex: 1; min-width: 24px; height: 6px;
+      background: rgba(255,255,255,0.08);
+      border-radius: 3px; cursor: pointer;
+      transition: all 0.2s; position: relative;
+    }
+    .tframe.active { background: var(--rain); }
+    .tframe.past { background: rgba(59,158,255,0.3); }
+    .tframe:hover { transform: scaleY(1.5); }
+
+    /* Play controls */
+    .play-row {
+      display: flex; align-items: center; gap: 0.5rem; margin-top: 0.6rem;
+    }
+    .play-btn {
+      background: rgba(59,158,255,0.15);
+      border: 1px solid rgba(59,158,255,0.3);
+      border-radius: 8px; padding: 0.3rem 0.7rem;
+      color: var(--rain2); font-size: 0.75rem; font-weight: 600;
+      cursor: pointer; transition: all 0.2s;
+    }
+    .play-btn:hover { background: rgba(59,158,255,0.25); }
+    .play-label { font-size: 0.7rem; color: var(--muted); }
+
+    /* Radar legend */
+    .legend {
+      display: flex; align-items: center; gap: 0.5rem;
+      margin-top: 0.5rem; font-size: 0.65rem; color: var(--muted);
+    }
+    .legend-bar {
+      flex: 1; height: 5px; border-radius: 3px;
+      background: linear-gradient(90deg, #00d4ff, #00ff88, #ffff00, #ff8800, #ff0000);
+    }
+
+    /* Placeholder */
+    .placeholder {
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      text-align: center;
+      padding: 2rem 1rem; gap: 0.75rem; flex: 1;
+    }
+    .placeholder-icon { font-size: 3rem; opacity: 0.3; }
+    .placeholder-text { font-size: 0.85rem; color: var(--muted); line-height: 1.5; }
+
+    /* Loading spinner */
+    .spinner {
+      width: 20px; height: 20px;
+      border: 2px solid rgba(59,158,255,0.2);
+      border-top-color: var(--rain);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Map info bubble */
+    .map-badge {
+      position: absolute;
+      top: 10px; left: 10px;
+      z-index: 500;
+      background: rgba(8,15,28,0.85);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.5rem 0.75rem;
+      font-size: 0.75rem;
+      color: var(--text);
+      pointer-events: none;
+    }
+    .badge-dot {
+      display: inline-block; width: 8px; height: 8px;
+      border-radius: 50%; background: var(--green);
+      margin-right: 0.4rem;
+      animation: blink 2s ease infinite;
+    }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+    /* Responsive */
+    @media (max-width: 600px) {
+      .layout { flex-direction: column-reverse; }
+      .side { width: 100%; height: 55vh; border-left: none; border-top: 1px solid var(--border); }
+      #map { height: 45vh; flex: none; }
+    }
+
+    .updated { font-size: 0.68rem; color: var(--muted); text-align: center; margin-top: 0.5rem; padding-bottom: 1rem; }
+
+    .error { color: var(--red); font-size: 0.82rem; text-align: center; padding: 0.5rem; display:none; }
+    .error.show { display: block; }
+  </style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<div class="topbar">
+  <div class="topbar-title">จะ<em>ฝน</em>ตกไหม?</div>
+  <div style="display:flex;gap:0.5rem;align-items:center;">
+    <div id="loadingSpinner" style="display:none;"><div class="spinner"></div></div>
+    <button class="btn btn-primary" id="btnLocate" onclick="getLocation()">
+      📍 ระบุตำแหน่งของฉัน
+    </button>
+  </div>
+</div>
+
+<!-- LAYOUT -->
+<div class="layout">
+  <!-- MAP -->
+  <div style="position:relative;flex:1;">
+    <div id="map"></div>
+    <div class="map-badge" id="mapBadge" style="display:none;">
+      <span class="badge-dot"></span>Radar Live · RainViewer
+    </div>
+  </div>
+
+  <!-- SIDE PANEL -->
+  <div class="side">
+    <div class="side-inner">
+      <!-- Radar Controls -->
+      <div class="radar-ctrl" id="radarCtrl">
+        <div class="radar-header">
+          <div class="radar-title">🛰 Radar ฝนจริง</div>
+          <div class="toggle" id="radarToggle" onclick="toggleRadar()"></div>
+        </div>
+        <div class="radar-time" id="radarTimeLabel">เปิด radar เพื่อดูฝนแบบ realtime</div>
+        <div class="timeline" id="timeline"></div>
+        <div class="play-row">
+          <button class="play-btn" id="playBtn" onclick="togglePlay()">▶ เล่น</button>
+          <span class="play-label" id="playLabel">เลื่อนดูย้อนหลัง 2 ชั่วโมง</span>
+        </div>
+        <div class="legend">
+          <span>เบา</span>
+          <div class="legend-bar"></div>
+          <span>หนัก</span>
+        </div>
+      </div>
+
+      <!-- Weather Info -->
+      <div id="weatherPanel">
+        <div class="placeholder" id="placeholder">
+          <div class="placeholder-icon">🌧</div>
+          <div class="placeholder-text">กดปุ่ม "ระบุตำแหน่งของฉัน"<br>เพื่อดูพยากรณ์อากาศ<br>และ radar ฝนจริง</div>
+        </div>
+      </div>
+
+      <div class="error" id="errorMsg"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ────────────── MAP SETUP ──────────────
+const map = L.map('map', { zoomControl: true, attributionControl: false }).setView([13.7, 100.5], 8);
+
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  maxZoom: 18, subdomains: 'abcd'
+}).addTo(map);
+
+let userMarker = null;
+let radarLayers = [];
+let radarFrames = [];
+let currentFrame = 0;
+let radarOn = false;
+let playing = false;
+let playInterval = null;
+let radarOpacity = 0.7;
+
+// ────────────── WMO CODES ──────────────
+const WMO = {
+  0:['☀️','แจ่มใส'],1:['🌤','เมฆบางส่วน'],2:['⛅','มีเมฆ'],3:['☁️','ครึ้ม'],
+  45:['🌫','หมอก'],48:['🌫','หมอก'],
+  51:['🌦','ฝนปรอย'],53:['🌦','ฝนปรอย'],55:['🌧','ฝนปรอย'],
+  61:['🌧','ฝนเบา'],63:['🌧','ฝนปานกลาง'],65:['🌧','ฝนหนัก'],
+  80:['🌦','ฝนโปรย'],81:['🌧','ฝนตก'],82:['⛈','ฝนถล่ม'],
+  95:['⛈','พายุฝนฟ้าคะนอง'],96:['⛈','พายุลูกเห็บ'],99:['⛈','พายุหนัก']
+};
+const getW = c => WMO[c] || ['🌡️','ไม่ทราบ'];
+const DAYS = ['อาทิตย์','จันทร์','อังคาร','พุธ','พฤหัสฯ','ศุกร์','เสาร์'];
+
+// ────────────── RADAR ──────────────
+async function loadRadarFrames() {
+  const r = await fetch('https://api.rainviewer.com/public/weather-maps.json');
+  const d = await r.json();
+  // past frames (up to 12) + nowcast (2)
+  const past = d.radar.past || [];
+  const now = d.radar.nowcast || [];
+  radarFrames = [...past.slice(-8), ...now.slice(0, 2)];
+  return d.host;
+}
+
+let radarHost = '';
+
+async function initRadar() {
+  try {
+    radarHost = await loadRadarFrames();
+    buildTimeline();
+    showFrame(radarFrames.length - 3); // start near current
+  } catch(e) {
+    document.getElementById('radarTimeLabel').textContent = 'โหลด radar ไม่สำเร็จ';
+  }
+}
+
+function buildTimeline() {
+  const tl = document.getElementById('timeline');
+  tl.innerHTML = '';
+  radarFrames.forEach((f, i) => {
+    const el = document.createElement('div');
+    el.className = 'tframe';
+    el.onclick = () => showFrame(i);
+    el.title = new Date(f.time * 1000).toLocaleTimeString('th-TH', {hour:'2-digit',minute:'2-digit'});
+    tl.appendChild(el);
+  });
+}
+
+function showFrame(idx) {
+  if (!radarOn || !radarFrames.length) return;
+  currentFrame = Math.max(0, Math.min(idx, radarFrames.length - 1));
+
+  // Remove old layers
+  radarLayers.forEach(l => map.removeLayer(l));
+  radarLayers = [];
+
+  const f = radarFrames[currentFrame];
+  const url = `${radarHost}${f.path}/256/{z}/{x}/{y}/2/1_1.png`;
+  const layer = L.tileLayer(url, { opacity: radarOpacity, maxZoom: 18, zIndex: 10 });
+  layer.addTo(map);
+  radarLayers.push(layer);
+
+  // Update timeline highlights
+  document.querySelectorAll('.tframe').forEach((el, i) => {
+    el.className = 'tframe' + (i === currentFrame ? ' active' : i < currentFrame ? ' past' : '');
+  });
+
+  const t = new Date(f.time * 1000);
+  const isNow = currentFrame >= radarFrames.length - 2;
+  document.getElementById('radarTimeLabel').textContent =
+    (isNow ? '🟢 Nowcast · ' : '⏪ ') +
+    t.toLocaleTimeString('th-TH', {hour:'2-digit',minute:'2-digit'}) + ' น.';
+}
+
+function toggleRadar() {
+  radarOn = !radarOn;
+  const toggle = document.getElementById('radarToggle');
+  toggle.classList.toggle('on', radarOn);
+  document.getElementById('mapBadge').style.display = radarOn ? 'block' : 'none';
+
+  if (radarOn) {
+    initRadar();
+  } else {
+    radarLayers.forEach(l => map.removeLayer(l));
+    radarLayers = [];
+    stopPlay();
+    document.getElementById('radarTimeLabel').textContent = 'เปิด radar เพื่อดูฝนแบบ realtime';
+    document.querySelectorAll('.tframe').forEach(el => el.className = 'tframe');
+  }
+}
+
+function togglePlay() {
+  if (playing) stopPlay();
+  else startPlay();
+}
+
+function startPlay() {
+  playing = true;
+  document.getElementById('playBtn').textContent = '⏹ หยุด';
+  playInterval = setInterval(() => {
+    const next = (currentFrame + 1) % radarFrames.length;
+    showFrame(next);
+  }, 600);
+}
+
+function stopPlay() {
+  playing = false;
+  document.getElementById('playBtn').textContent = '▶ เล่น';
+  clearInterval(playInterval);
+}
+
+// ────────────── GEOLOCATION ──────────────
+async function getLocation() {
+  const btn = document.getElementById('btnLocate');
+  const spin = document.getElementById('loadingSpinner');
+  const errEl = document.getElementById('errorMsg');
+  errEl.classList.remove('show');
+  btn.disabled = true;
+  spin.style.display = 'block';
+
+  if (!navigator.geolocation) {
+    showErr('เบราว์เซอร์ไม่รองรับ Geolocation'); resetBtn(); return;
+  }
+
+  navigator.geolocation.getCurrentPosition(async pos => {
+    const { latitude: lat, longitude: lon } = pos.coords;
+    try {
+      const [weather, locName] = await Promise.all([
+        fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=temperature_2m,precipitation_probability,weathercode,relativehumidity_2m,windspeed_10m&daily=weathercode,temperature_2m_max,temperature_2m_min,precipitation_probability_max&current_weather=true&timezone=auto&forecast_days=7`).then(r=>r.json()),
+        reverseGeo(lat, lon)
+      ]);
+      renderWeather(weather, locName, lat, lon);
+      map.setView([lat, lon], 10);
+      if (userMarker) map.removeLayer(userMarker);
+      userMarker = L.circleMarker([lat, lon], {
+        radius: 8, fillColor: '#3b9eff', color: '#fff',
+        weight: 2, fillOpacity: 1
+      }).addTo(map).bindPopup(`<b style="font-family:Sarabun">📍 ${locName}</b>`).openPopup();
+    } catch {
+      showErr('โหลดข้อมูลไม่สำเร็จ');
+    }
+    resetBtn();
+  }, () => {
+    showErr('กรุณาอนุญาตการเข้าถึงตำแหน่ง');
+    resetBtn();
+  }, { timeout: 10000 });
+}
+
+async function reverseGeo(lat, lon) {
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json&accept-language=th`);
+    const d = await r.json();
+    const a = d.address;
+    return a.suburb || a.village || a.town || a.city || a.county || 'ตำแหน่งของคุณ';
+  } catch { return 'ตำแหน่งของคุณ'; }
+}
+
+function showErr(msg) {
+  const el = document.getElementById('errorMsg');
+  el.textContent = '❌ ' + msg;
+  el.classList.add('show');
+}
+
+function resetBtn() {
+  document.getElementById('btnLocate').disabled = false;
+  document.getElementById('btnLocate').textContent = '🔄 รีเฟรช';
+  document.getElementById('loadingSpinner').style.display = 'none';
+}
+
+// ────────────── RENDER WEATHER ──────────────
+function renderWeather(data, locName, lat, lon) {
+  const now = new Date();
+  const times = data.hourly.time;
+  let nowIdx = 0;
+  for (let i = 0; i < times.length; i++) {
+    if (new Date(times[i]) <= now) nowIdx = i; else break;
+  }
+
+  const code = data.current_weather.weathercode;
+  const temp = Math.round(data.current_weather.temperature);
+  const wind = Math.round(data.current_weather.windspeed);
+  const humid = data.hourly.relativehumidity_2m[nowIdx] || '--';
+  const rainPct = data.hourly.precipitation_probability[nowIdx] || 0;
+  const [emoji, label] = getW(code);
+
+  let statusText, statusClass;
+  if (rainPct >= 70) { statusText = 'ฝนจะตกแน่ๆ!'; statusClass = 'rain'; }
+  else if (rainPct >= 40) { statusText = 'มีโอกาสฝนตก'; statusClass = 'rain'; }
+  else { statusText = 'ไม่น่าจะฝนตก'; statusClass = 'clear'; }
+
+  // Hourly HTML
+  let hourlyHTML = '';
+  for (let i = nowIdx; i < Math.min(nowIdx + 24, times.length); i++) {
+    const t = new Date(times[i]);
+    const hh = t.getHours().toString().padStart(2,'0') + ':00';
+    const [hE] = getW(data.hourly.weathercode[i]);
+    const hT = Math.round(data.hourly.temperature_2m[i]);
+    const hR = data.hourly.precipitation_probability[i] || 0;
+    hourlyHTML += `<div class="h-card${i===nowIdx?' now':''}">
+      <div class="h-time">${i===nowIdx?'ตอนนี้':hh}</div>
+      <div class="h-icon">${hE}</div>
+      <div class="h-temp">${hT}°</div>
+      <div class="h-rain">${hR}%</div>
+    </div>`;
+  }
+
+  // Daily HTML
+  let dailyHTML = '';
+  data.daily.time.forEach((ds, i) => {
+    const d = new Date(ds + 'T00:00:00');
+    const name = i===0?'วันนี้':i===1?'พรุ่งนี้':'วัน'+DAYS[d.getDay()];
+    const [dE] = getW(data.daily.weathercode[i]);
+    const dR = data.daily.precipitation_probability_max[i] || 0;
+    const hi = Math.round(data.daily.temperature_2m_max[i]);
+    const lo = Math.round(data.daily.temperature_2m_min[i]);
+    dailyHTML += `<div class="d-row">
+      <div class="d-name">${name}</div>
+      <div class="d-icon">${dE}</div>
+      <div class="d-rain${dR<30?' low':''}">💧${dR}%</div>
+      <div class="d-temps"><span class="d-hi">${hi}°</span><span class="d-lo">${lo}°</span></div>
+    </div>`;
+  });
+
+  document.getElementById('weatherPanel').innerHTML = `
+    <div class="loc-name">📍 ${locName}</div>
+
+    <div class="status-hero">
+      <div class="status-emoji">${emoji}</div>
+      <div class="status-text ${statusClass}">${statusText}</div>
+      <div class="status-sub">${label}</div>
+      <div class="rain-bar-wrap">
+        <div class="rain-bar-track">
+          <div class="rain-bar-fill${rainPct<40?' low':''}" style="width:${rainPct}%"></div>
+        </div>
+        <div class="rain-bar-label">โอกาสฝนตกตอนนี้: ${rainPct}%</div>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="stat-i">🌡️</div><div class="stat-v">${temp}°C</div><div class="stat-l">อุณหภูมิ</div></div>
+      <div class="stat"><div class="stat-i">💧</div><div class="stat-v">${humid}%</div><div class="stat-l">ความชื้น</div></div>
+      <div class="stat"><div class="stat-i">💨</div><div class="stat-v">${wind}</div><div class="stat-l">ลม km/h</div></div>
+    </div>
+
+    <div class="sec-label">⏱ รายชั่วโมง</div>
+    <div class="hourly-scroll">${hourlyHTML}</div>
+
+    <div class="sec-label">📅 7 วันข้างหน้า</div>
+    <div class="daily">${dailyHTML}</div>
+
+    <div class="updated">อัปเดต ${now.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'})} น.</div>
+  `;
+
+  // Animate bar
+  setTimeout(() => {
+    const bar = document.querySelector('.rain-bar-fill');
+    if (bar) bar.style.width = rainPct + '%';
+  }, 100);
+}
+</script>
+</body>
+</html>
